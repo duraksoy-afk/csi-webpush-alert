@@ -208,12 +208,14 @@ class DeviceRegisterRequest(BaseModel):
     name: str = Field(..., min_length=1, max_length=80)
     board_type: str = Field(default="k10", pattern="^(k10|esp32s3)$")
     cooldown_sec: int = Field(default=30, ge=5, le=3600)
+    sensitivity: int = Field(default=5, ge=1, le=10)
 
 
 class DeviceUpdateRequest(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=80)
     armed: bool | None = None
     cooldown_sec: int | None = Field(default=None, ge=5, le=3600)
+    sensitivity: int | None = Field(default=None, ge=1, le=10)
 
 
 class PushKeys(BaseModel):
@@ -436,6 +438,7 @@ async def register_device(
         name=body.name.strip(),
         board_type=body.board_type,
         cooldown_sec=body.cooldown_sec,
+        sensitivity=body.sensitivity,
         armed=True,
     )
     db.add(dev)
@@ -447,6 +450,7 @@ async def register_device(
         "name": dev.name,
         "board_type": dev.board_type,
         "cooldown_sec": dev.cooldown_sec,
+        "sensitivity": dev.sensitivity,
         "armed": dev.armed,
     }
 
@@ -469,6 +473,7 @@ async def list_devices(user: User = Depends(get_current_user), db: Session = Dep
                 "name": d.name,
                 "board_type": d.board_type,
                 "cooldown_sec": d.cooldown_sec,
+                "sensitivity": d.sensitivity if d.sensitivity is not None else 5,
                 "armed": d.armed,
                 "online": online,
                 "last_seen_at": d.last_seen_at.isoformat() + "Z" if d.last_seen_at else None,
@@ -500,12 +505,15 @@ async def update_device(
         dev.armed = body.armed
     if body.cooldown_sec is not None:
         dev.cooldown_sec = body.cooldown_sec
+    if body.sensitivity is not None:
+        dev.sensitivity = body.sensitivity
     db.commit()
     return {
         "device_id": dev.device_id,
         "name": dev.name,
         "armed": dev.armed,
         "cooldown_sec": dev.cooldown_sec,
+        "sensitivity": dev.sensitivity if dev.sensitivity is not None else 5,
     }
 
 
@@ -577,7 +585,12 @@ async def device_heartbeat(
         if body.humi_rh is not None:
             dev.last_humi_rh = round(body.humi_rh, 1)
     db.commit()
-    return {"status": "ok", "armed": dev.armed, "cooldown_sec": dev.cooldown_sec}
+    return {
+        "status": "ok",
+        "armed": dev.armed,
+        "cooldown_sec": dev.cooldown_sec,
+        "sensitivity": dev.sensitivity if dev.sensitivity is not None else 5,
+    }
 
 
 @app.post("/api/motion-event")
@@ -599,11 +612,23 @@ async def device_motion_event(
 
     if not dev.armed:
         db.commit()
-        return {"status": "disarmed", "push_sent": 0, "armed": False, "cooldown_sec": dev.cooldown_sec}
+        return {
+            "status": "disarmed",
+            "push_sent": 0,
+            "armed": False,
+            "cooldown_sec": dev.cooldown_sec,
+            "sensitivity": dev.sensitivity if dev.sensitivity is not None else 5,
+        }
 
     if dev.last_event_at and (now - dev.last_event_at).total_seconds() < dev.cooldown_sec:
         db.commit()
-        return {"status": "cooldown", "push_sent": 0, "armed": True, "cooldown_sec": dev.cooldown_sec}
+        return {
+            "status": "cooldown",
+            "push_sent": 0,
+            "armed": True,
+            "cooldown_sec": dev.cooldown_sec,
+            "sensitivity": dev.sensitivity if dev.sensitivity is not None else 5,
+        }
 
     dev.last_event_at = now
     parts = [f"Skor: {body.score}/100"]
@@ -631,7 +656,13 @@ async def device_motion_event(
     db.add(ev)
     db.commit()
 
-    return {"status": "sent", "push_sent": sent, "armed": dev.armed, "cooldown_sec": dev.cooldown_sec}
+    return {
+        "status": "sent",
+        "push_sent": sent,
+        "armed": dev.armed,
+        "cooldown_sec": dev.cooldown_sec,
+        "sensitivity": dev.sensitivity if dev.sensitivity is not None else 5,
+    }
 
 
 if __name__ == "__main__":

@@ -14,6 +14,8 @@ from sqlalchemy import (
     String,
     Text,
     create_engine,
+    inspect,
+    text,
 )
 from sqlalchemy.orm import declarative_base, relationship, sessionmaker
 
@@ -71,6 +73,7 @@ class Device(Base):
     name = Column(String(100), nullable=False)
     board_type = Column(String(32), default="k10", nullable=False)
     cooldown_sec = Column(Integer, default=30, nullable=False)
+    sensitivity = Column(Integer, default=5, nullable=False)
     armed = Column(Boolean, default=True, nullable=False)
     last_seen_at = Column(DateTime, nullable=True)
     last_temp_c = Column(Float, nullable=True)
@@ -110,8 +113,21 @@ class MotionEvent(Base):
     created_at = Column(DateTime, default=utcnow, nullable=False)
 
 
+def ensure_schema_migrations():
+    """Safely upgrade existing tables without losing live data."""
+    insp = inspect(engine)
+    if "devices" in insp.get_table_names():
+        cols = {c["name"] for c in insp.get_columns("devices")}
+        if "sensitivity" not in cols:
+            with engine.begin() as conn:
+                conn.execute(
+                    text("ALTER TABLE devices ADD COLUMN sensitivity INTEGER NOT NULL DEFAULT 5")
+                )
+
+
 def init_db():
     Base.metadata.create_all(bind=engine)
+    ensure_schema_migrations()
 
 
 def get_db():

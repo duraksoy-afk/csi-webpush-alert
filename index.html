@@ -20,6 +20,9 @@
     .sub { color:var(--muted); font-size:13px; margin:0 0 12px; }
     label { display:block; font-size:12px; color:#cbd5e1; margin:10px 0 4px; font-weight:600; }
     input, select { width:100%; padding:10px 12px; border-radius:9px; border:1px solid #334155; background:#0b1220; color:#fff; font-size:15px; }
+    input[type="range"] { padding:0; border:0; background:transparent; accent-color:var(--acc); cursor:pointer; margin:4px 0; }
+    .sens-box { margin:8px 0 4px; padding:10px 12px; border-radius:10px; background:#0b1220; border:1px solid #27364f; }
+    .sens-hint { font-size:11px; color:var(--muted); display:flex; justify-content:space-between; }
     button { width:100%; padding:11px 14px; border:0; border-radius:9px; font-size:14px; font-weight:700; cursor:pointer; background:var(--acc); color:#fff; margin-top:10px; }
     button.sec { background:#27364f; color:#e2e8f0; }
     button.ok { background:var(--ok); color:#052e16; }
@@ -100,6 +103,9 @@
       </div>
       <label>Bildirim Soğuma Süresi (saniye)</label>
       <input id="devCooldown" type="number" value="30" min="5" max="3600">
+      <label>Hareket Hassasiyeti: <strong id="newSensLbl">5/10 (Orta)</strong></label>
+      <input id="devSensitivity" type="range" min="1" max="10" value="5" oninput="updateNewSensLabel(this.value)">
+      <div class="sens-hint"><span>1: Az hassas</span><span>5: Orta</span><span>10: Çok hassas</span></div>
       <button onclick="registerDevice()">Cihaz Oluştur ve Token Al</button>
       <div id="newCredsBox" class="hidden" style="margin-top:12px;">
         <span class="badge b-warn">Bu token yalnızca bir kez gösterilir — Captive Portal'a girin:</span>
@@ -249,14 +255,29 @@ async function sendTestPush() {
   }
 }
 
+function sensitivityLabel(v) {
+  const n = parseInt(v, 10) || 5;
+  if (n <= 2) return 'Çok Düşük';
+  if (n <= 4) return 'Düşük';
+  if (n <= 6) return 'Orta';
+  if (n <= 8) return 'Yüksek';
+  return 'Çok Yüksek';
+}
+
+function updateNewSensLabel(v) {
+  const n = parseInt(v, 10) || 5;
+  $('newSensLbl').textContent = `${n}/10 (${sensitivityLabel(n)})`;
+}
+
 async function registerDevice() {
   const name = $('devName').value.trim() || 'CSI Sensör';
   const board_type = $('devBoard').value;
   const cooldown_sec = parseInt($('devCooldown').value || '30', 10);
+  const sensitivity = parseInt($('devSensitivity').value || '5', 10);
   try {
     const d = await api('/api/devices/register', {
       method: 'POST',
-      body: JSON.stringify({ name, board_type, cooldown_sec }),
+      body: JSON.stringify({ name, board_type, cooldown_sec, sensitivity }),
     });
     $('newCredsBox').classList.remove('hidden');
     $('newCredsText').textContent =
@@ -267,6 +288,23 @@ async function registerDevice() {
     await refreshAll();
   } catch (e) {
     alert(e.message);
+  }
+}
+
+async function updateSensitivity(deviceId, rawVal) {
+  const sens = Math.min(10, Math.max(1, parseInt(rawVal, 10) || 5));
+  const msgEl = $(`sens-msg-${deviceId}`);
+  const lblEl = $(`sens-lbl-${deviceId}`);
+  if (lblEl) lblEl.textContent = `${sens}/10 (${sensitivityLabel(sens)})`;
+  if (msgEl) msgEl.textContent = 'Kaydediliyor...';
+  try {
+    await api(`/api/devices/${encodeURIComponent(deviceId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ sensitivity: sens }),
+    });
+    if (msgEl) msgEl.textContent = 'Kaydedildi (cihaz ≤1 dk içinde uygular)';
+  } catch (e) {
+    if (msgEl) msgEl.textContent = `Hata: ${e.message}`;
   }
 }
 
@@ -294,12 +332,23 @@ async function refreshAll() {
       const sns = (d.last_temp_c !== null && d.last_humi_rh !== null)
         ? ` • ${d.last_temp_c}°C / %${d.last_humi_rh}` : '';
       const seen = d.last_seen_at ? new Date(d.last_seen_at).toLocaleString('tr-TR') : 'Henüz bağlanmadı';
+      const sens = d.sensitivity ?? 5;
       return `<div class="item">
         <div class="row" style="justify-content:space-between;">
           <strong>${d.name} <span class="sub">(${d.device_id})</span></strong>
           <span class="badge ${d.online ? 'b-ok' : 'b-off'}">${d.online ? 'Çevrimiçi' : 'Beklemede'}</span>
         </div>
         <div class="sub" style="margin:4px 0;">Kart: ${d.board_type.toUpperCase()} • Soğuma: ${d.cooldown_sec}sn${sns}<br>Son görülme: ${seen}</div>
+        <div class="sens-box">
+          <div class="row" style="justify-content:space-between;margin-bottom:4px;">
+            <span style="font-size:12px;color:#cbd5e1;font-weight:600;">Hareket Hassasiyeti: <strong id="sens-lbl-${d.device_id}">${sens}/10 (${sensitivityLabel(sens)})</strong></span>
+            <span id="sens-msg-${d.device_id}" style="font-size:11px;color:#38bdf8;"></span>
+          </div>
+          <input type="range" min="1" max="10" value="${sens}"
+            oninput="const l=$('sens-lbl-${d.device_id}');if(l)l.textContent=this.value+'/10 ('+sensitivityLabel(this.value)+')';"
+            onchange="updateSensitivity('${d.device_id}', this.value)">
+          <div class="sens-hint"><span>1: Az hassas</span><span>5: Orta</span><span>10: Çok hassas</span></div>
+        </div>
         <div class="row">
           <button class="${d.armed ? 'ok' : 'sec'}" onclick="toggleArmed('${d.device_id}', ${d.armed})">
             ${d.armed ? 'Alarm Kurulu (Kapat)' : 'Devre Dışı (Kur)'}
