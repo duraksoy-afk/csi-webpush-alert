@@ -1,0 +1,332 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0f172a">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>BIOSTURK CSI Alarm</title>
+  <link rel="manifest" href="/manifest.json">
+  <link rel="apple-touch-icon" href="/icon-192.png">
+  <style>
+    :root { --bg:#0b1220; --card:#151f32; --line:#27364f; --txt:#f1f5f9; --muted:#94a3b8; --acc:#0ea5e9; --ok:#22c55e; --warn:#f59e0b; --err:#ef4444; }
+    * { box-sizing: border-box; }
+    body { margin:0; font-family: system-ui, -apple-system, sans-serif; background:var(--bg); color:var(--txt); padding:16px; }
+    .wrap { max-width: 540px; margin: 0 auto 48px; }
+    .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:18px; margin-bottom:14px; }
+    h1 { font-size:20px; margin:0 0 4px; color:#38bdf8; }
+    h2 { font-size:16px; margin:0 0 12px; color:#e2e8f0; }
+    .sub { color:var(--muted); font-size:13px; margin:0 0 12px; }
+    label { display:block; font-size:12px; color:#cbd5e1; margin:10px 0 4px; font-weight:600; }
+    input, select { width:100%; padding:10px 12px; border-radius:9px; border:1px solid #334155; background:#0b1220; color:#fff; font-size:15px; }
+    button { width:100%; padding:11px 14px; border:0; border-radius:9px; font-size:14px; font-weight:700; cursor:pointer; background:var(--acc); color:#fff; margin-top:10px; }
+    button.sec { background:#27364f; color:#e2e8f0; }
+    button.ok { background:var(--ok); color:#052e16; }
+    button.err { background:#7f1d1d; color:#fecaca; }
+    .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+    .row > button { flex:1; min-width:120px; }
+    .badge { display:inline-block; padding:3px 9px; border-radius:999px; font-size:11px; font-weight:700; }
+    .b-ok { background:rgba(34,197,94,.18); color:#4ade80; }
+    .b-off { background:rgba(148,163,184,.18); color:#cbd5e1; }
+    .b-warn { background:rgba(245,158,11,.18); color:#fbbf24; }
+    .banner { background:#1e293b; border:1px solid #f59e0b; border-radius:12px; padding:12px; margin-bottom:14px; font-size:13px; color:#fde68a; display:none; }
+    .item { border-top:1px solid var(--line); padding:12px 0; }
+    .item:first-child { border-top:0; padding-top:0; }
+    .mono { font-family: ui-monospace, Consolas, monospace; font-size:12px; background:#0b1220; padding:8px; border-radius:8px; word-break:break-all; white-space:pre-wrap; border:1px solid #334155; margin-top:6px; }
+    .hidden { display:none !important; }
+    .msg { font-size:13px; margin-top:8px; color:#38bdf8; min-height:18px; }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <div class="card">
+    <div class="row" style="justify-content:space-between;">
+      <div>
+        <h1>BIOSTURK CSI Alarm</h1>
+        <p class="sub" style="margin:0;">UNIHIKER K10 &amp; ESP32-S3 Wi-Fi CSI Hareket Bildirimi</p>
+      </div>
+      <button id="btnLogout" class="sec hidden" style="width:auto;margin:0;padding:7px 12px;" onclick="logout()">Çıkış</button>
+    </div>
+  </div>
+
+  <div id="iosGuide" class="banner">
+    <strong>iPhone / iPad Kullanıcısı:</strong> Kilit ekranı push bildirimi alabilmek için Safari alt menüsünden <strong>Paylaş → Ana Ekrana Ekle</strong> yapıp uygulamayı ana ekran ikonundan açın.
+  </div>
+
+  <!-- AUTH CARD -->
+  <div id="authCard" class="card">
+    <h2 id="authTitle">Giriş Yap</h2>
+    <label>E-posta</label>
+    <input id="email" type="email" placeholder="ornek@mail.com" autocomplete="email">
+    <label>Şifre (en az 6 karakter)</label>
+    <input id="password" type="password" placeholder="••••••" autocomplete="current-password">
+    <div class="row">
+      <button onclick="submitAuth('/api/auth/login')">Giriş Yap</button>
+      <button class="sec" onclick="submitAuth('/api/auth/register')">Kayıt Ol</button>
+    </div>
+    <div id="authMsg" class="msg"></div>
+  </div>
+
+  <!-- DASHBOARD -->
+  <div id="appArea" class="hidden">
+    <div class="card">
+      <div class="row" style="justify-content:space-between;">
+        <h2 style="margin:0;">Telefon Push Bildirimleri</h2>
+        <span id="pushBadge" class="badge b-off">Kontrol ediliyor</span>
+      </div>
+      <p class="sub" id="userEmailTxt"></p>
+      <div class="row">
+        <button class="ok" onclick="enablePush()">Bildirimlere İzin Ver</button>
+        <button class="sec" onclick="sendTestPush()">Test Bildirimi Gönder</button>
+      </div>
+      <div id="pushMsg" class="msg"></div>
+    </div>
+
+    <div class="card">
+      <h2>Yeni Cihaz Ekle (K10 veya ESP32-S3)</h2>
+      <div class="row">
+        <div style="flex:2;min-width:160px;">
+          <label>Cihaz Adı</label>
+          <input id="devName" placeholder="Örn: Salon K10">
+        </div>
+        <div style="flex:1;min-width:120px;">
+          <label>Kart Tipi</label>
+          <select id="devBoard">
+            <option value="k10">UNIHIKER K10</option>
+            <option value="esp32s3">ESP32-S3 DevKit</option>
+          </select>
+        </div>
+      </div>
+      <label>Bildirim Soğuma Süresi (saniye)</label>
+      <input id="devCooldown" type="number" value="30" min="5" max="3600">
+      <button onclick="registerDevice()">Cihaz Oluştur ve Token Al</button>
+      <div id="newCredsBox" class="hidden" style="margin-top:12px;">
+        <span class="badge b-warn">Bu token yalnızca bir kez gösterilir — Captive Portal'a girin:</span>
+        <div id="newCredsText" class="mono"></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="row" style="justify-content:space-between;">
+        <h2 style="margin:0;">Cihazlarım</h2>
+        <button class="sec" style="width:auto;margin:0;padding:6px 12px;" onclick="refreshAll()">Yenile</button>
+      </div>
+      <div id="devicesList" style="margin-top:10px;"></div>
+    </div>
+
+    <div class="card">
+      <h2>Son Hareket Geçmişi</h2>
+      <div id="eventsList"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+
+function urlBase64ToUint8Array(base64String) {
+  const padding = '='.repeat((4 - base64String.length % 4) % 4);
+  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+  const rawData = atob(base64);
+  return Uint8Array.from([...rawData].map((c) => c.charCodeAt(0)));
+}
+
+function detectIosNonStandalone() {
+  const isIos = /iphone|ipad|ipod/i.test(navigator.userAgent);
+  const standalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+  if (isIos && !standalone) $('iosGuide').style.display = 'block';
+}
+
+async function api(url, opts = {}) {
+  const res = await fetch(url, {
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) },
+    ...opts,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+  return data;
+}
+
+async function submitAuth(url) {
+  $('authMsg').textContent = '';
+  try {
+    await api(url, {
+      method: 'POST',
+      body: JSON.stringify({ email: $('email').value.trim(), password: $('password').value }),
+    });
+    await checkSession();
+  } catch (e) {
+    $('authMsg').textContent = e.message;
+  }
+}
+
+async function logout() {
+  await api('/api/auth/logout', { method: 'POST' });
+  $('appArea').classList.add('hidden');
+  $('btnLogout').classList.add('hidden');
+  $('authCard').classList.remove('hidden');
+}
+
+async function checkSession() {
+  try {
+    const me = await api('/api/auth/me');
+    $('authCard').classList.add('hidden');
+    $('appArea').classList.remove('hidden');
+    $('btnLogout').classList.remove('hidden');
+    $('userEmailTxt').textContent = `${me.email} • Kayıtlı tarayıcı sayısı: ${me.push_subscriptions}`;
+    await updatePushStatus();
+    await refreshAll();
+  } catch {
+    $('authCard').classList.remove('hidden');
+    $('appArea').classList.add('hidden');
+    $('btnLogout').classList.add('hidden');
+  }
+}
+
+async function updatePushStatus() {
+  const b = $('pushBadge');
+  if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
+    b.className = 'badge b-warn';
+    b.textContent = 'Tarayıcı desteklemiyor / iOS Ana Ekran gerekli';
+    return;
+  }
+  if (Notification.permission === 'denied') {
+    b.className = 'badge b-warn';
+    b.textContent = 'İzin Engellendi';
+    return;
+  }
+  const reg = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
+  const sub = await reg.pushManager.getSubscription();
+  if (sub && Notification.permission === 'granted') {
+    b.className = 'badge b-ok';
+    b.textContent = 'Bildirimler Aktif';
+  } else {
+    b.className = 'badge b-off';
+    b.textContent = 'Abone Değil';
+  }
+}
+
+async function enablePush() {
+  $('pushMsg').textContent = '';
+  try {
+    if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
+      throw new Error('Bu tarayıcıda Web Push yok. iPhone kullanıyorsanız Paylaş → Ana Ekrana Ekle yapın.');
+    }
+    const perm = await Notification.requestPermission();
+    if (perm !== 'granted') throw new Error('Bildirim izni verilmedi.');
+
+    const keyRes = await api('/api/push/vapid-public-key');
+    if (!keyRes.configured || !keyRes.publicKey) {
+      throw new Error('Sunucuda VAPID anahtarları henüz tanımlanmamış.');
+    }
+
+    const reg = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
+    await navigator.serviceWorker.ready;
+    let sub = await reg.pushManager.getSubscription();
+    if (!sub) {
+      sub = await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(keyRes.publicKey),
+      });
+    }
+    await api('/api/push/subscribe', { method: 'POST', body: JSON.stringify(sub.toJSON()) });
+    $('pushMsg').textContent = 'Tarayıcı push aboneliği kaydedildi!';
+    await checkSession();
+  } catch (e) {
+    $('pushMsg').textContent = e.message;
+  }
+}
+
+async function sendTestPush() {
+  $('pushMsg').textContent = '';
+  try {
+    const r = await api('/api/push/test', { method: 'POST' });
+    $('pushMsg').textContent = `Test bildirimi gönderildi (${r.push_sent} cihaz).`;
+  } catch (e) {
+    $('pushMsg').textContent = e.message;
+  }
+}
+
+async function registerDevice() {
+  const name = $('devName').value.trim() || 'CSI Sensör';
+  const board_type = $('devBoard').value;
+  const cooldown_sec = parseInt($('devCooldown').value || '30', 10);
+  try {
+    const d = await api('/api/devices/register', {
+      method: 'POST',
+      body: JSON.stringify({ name, board_type, cooldown_sec }),
+    });
+    $('newCredsBox').classList.remove('hidden');
+    $('newCredsText').textContent =
+      `Render URL   : ${location.origin}\n` +
+      `Device ID    : ${d.device_id}\n` +
+      `Device Token : ${d.device_token}`;
+    $('devName').value = '';
+    await refreshAll();
+  } catch (e) {
+    alert(e.message);
+  }
+}
+
+async function toggleArmed(deviceId, armed) {
+  await api(`/api/devices/${encodeURIComponent(deviceId)}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ armed: !armed }),
+  });
+  await refreshAll();
+}
+
+async function removeDevice(deviceId) {
+  if (!confirm(`${deviceId} silinsin mi?`)) return;
+  await api(`/api/devices/${encodeURIComponent(deviceId)}`, { method: 'DELETE' });
+  await refreshAll();
+}
+
+async function refreshAll() {
+  const [devRes, evRes] = await Promise.all([api('/api/devices'), api('/api/events')]);
+  const dList = $('devicesList');
+  if (!devRes.devices.length) {
+    dList.innerHTML = '<p class="sub">Henüz cihaz eklenmedi.</p>';
+  } else {
+    dList.innerHTML = devRes.devices.map((d) => {
+      const sns = (d.last_temp_c !== null && d.last_humi_rh !== null)
+        ? ` • ${d.last_temp_c}°C / %${d.last_humi_rh}` : '';
+      const seen = d.last_seen_at ? new Date(d.last_seen_at).toLocaleString('tr-TR') : 'Henüz bağlanmadı';
+      return `<div class="item">
+        <div class="row" style="justify-content:space-between;">
+          <strong>${d.name} <span class="sub">(${d.device_id})</span></strong>
+          <span class="badge ${d.online ? 'b-ok' : 'b-off'}">${d.online ? 'Çevrimiçi' : 'Beklemede'}</span>
+        </div>
+        <div class="sub" style="margin:4px 0;">Kart: ${d.board_type.toUpperCase()} • Soğuma: ${d.cooldown_sec}sn${sns}<br>Son görülme: ${seen}</div>
+        <div class="row">
+          <button class="${d.armed ? 'ok' : 'sec'}" onclick="toggleArmed('${d.device_id}', ${d.armed})">
+            ${d.armed ? 'Alarm Kurulu (Kapat)' : 'Devre Dışı (Kur)'}
+          </button>
+          <button class="err" style="max-width:95px;" onclick="removeDevice('${d.device_id}')">Sil</button>
+        </div>
+      </div>`;
+    }).join('');
+  }
+
+  const eList = $('eventsList');
+  if (!evRes.events.length) {
+    eList.innerHTML = '<p class="sub">Henüz hareket algılanmadı.</p>';
+  } else {
+    eList.innerHTML = evRes.events.map((e) => {
+      const dt = new Date(e.created_at).toLocaleString('tr-TR');
+      const extra = (e.temp_c !== null) ? ` • ${e.temp_c}°C / %${e.humi_rh ?? '?'}` : '';
+      return `<div class="item">
+        <strong>${e.device_name}</strong> — Skor ${e.score}/100${extra}
+        <div class="sub" style="margin:2px 0 0;">${dt} • Gönderilen push: ${e.push_sent_count}</div>
+      </div>`;
+    }).join('');
+  }
+}
+
+detectIosNonStandalone();
+checkSession();
+</script>
+</body>
+</html>

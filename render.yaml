@@ -1,0 +1,21 @@
+services:
+  - type: web
+    name: biosturk-csi-webpush-alert
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: VAPID_PUBLIC_KEY
+        sync: false
+      - key: VAPID_PRIVATE_KEY
+        sync: false
+      - key: VAPID_SUBJECT
+        value: mailto:admin@example.com
+      - key: JWT_SECRET
+        generateValue: true
+      - key: ALLOW_SELF_REGISTER
+        value: "true"
